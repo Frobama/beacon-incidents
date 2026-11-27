@@ -16,8 +16,10 @@ import com.beacon.incidents.domain.IncidentStatus;
 import com.beacon.incidents.domain.InvalidTransitionException;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
+import com.beacon.incidents.repository.IncidentLocks;
 import com.beacon.incidents.repository.IncidentRepository;
 import com.beacon.incidents.repository.TimelineEntryRepository;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -42,11 +45,17 @@ class IncidentServiceTest {
     @Mock
     TimelineEntryRepository timeline;
 
+    @Mock
+    IncidentLocks locks;
+
+    @Mock
+    ApplicationEventPublisher events;
+
     IncidentService service;
 
     @BeforeEach
     void setUp() {
-        service = new IncidentService(incidents, timeline);
+        service = new IncidentService(incidents, timeline, locks, events, Duration.ofMinutes(30));
         lenient().when(incidents.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(timeline.save(any(TimelineEntry.class))).thenAnswer(inv -> inv.getArgument(0));
     }
@@ -156,5 +165,31 @@ class IncidentServiceTest {
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(incidents).findAll(ArgumentMatchers.<Specification<Incident>>any(), captor.capture());
         assertEquals(100, captor.getValue().getPageSize());
+    }
+
+    @Test
+    void crearPublicaIncidentOpened() {
+        service.create("t", "svc", Severity.HIGH, "ana");
+        verify(events).publishEvent(any(com.beacon.incidents.event.IncidentOpenedEvent.class));
+    }
+
+    @Test
+    void reconocerPublicaIncidentAcknowledged() {
+        Incident incident = Incident.open("t", "svc", Severity.HIGH);
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+
+        service.updateStatus(incident.getId(), IncidentStatus.ACKNOWLEDGED, "ana");
+
+        verify(events).publishEvent(any(com.beacon.incidents.event.IncidentAcknowledgedEvent.class));
+    }
+
+    @Test
+    void resolverPublicaIncidentResolved() {
+        Incident incident = Incident.open("t", "svc", Severity.HIGH);
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+
+        service.updateStatus(incident.getId(), IncidentStatus.RESOLVED, "ana");
+
+        verify(events).publishEvent(any(com.beacon.incidents.event.IncidentResolvedEvent.class));
     }
 }

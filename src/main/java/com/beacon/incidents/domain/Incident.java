@@ -87,6 +87,34 @@ public class Incident {
         }
     }
 
+    /**
+     * Asocia una alerta. Devuelve false si ya estaba asociada, para que
+     * ReportAlert sea idempotente sin consultar de nuevo.
+     */
+    public boolean attachAlert(String alertId) {
+        if (alertId == null || alertId.isBlank()) {
+            throw new IllegalArgumentException("alertId is required");
+        }
+        boolean added = alertIds.add(alertId.trim());
+        if (added) {
+            this.updatedAt = now();
+        }
+        return added;
+    }
+
+    /** Sube la severidad solo si la nueva es mayor. Devuelve true si cambió. */
+    public boolean raiseSeverity(Severity next) {
+        if (next == null) {
+            throw new IllegalArgumentException("severity is required");
+        }
+        if (next.compareTo(severity) <= 0) {
+            return false;
+        }
+        this.severity = next;
+        this.updatedAt = now();
+        return true;
+    }
+
     private static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }

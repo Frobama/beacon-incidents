@@ -1,9 +1,12 @@
 package com.beacon.incidents.grpc;
 
 import com.beacon.incidents.domain.TimelineEntry;
+import com.beacon.incidents.service.AlertReport;
 import com.beacon.incidents.service.IncidentPage;
 import com.beacon.incidents.service.IncidentService;
 import com.beacon.incidents.service.IncidentView;
+import com.beacon.incidents.v1.ReportAlertRequest;
+import com.beacon.incidents.v1.ReportAlertResponse;
 import com.beacon.incidents.v1.AddTimelineEntryRequest;
 import com.beacon.incidents.v1.AddTimelineEntryResponse;
 import com.beacon.incidents.v1.CreateIncidentRequest;
@@ -84,6 +87,21 @@ public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImpl
                     request.getActor());
             return UpdateStatusResponse.newBuilder()
                     .setIncident(ProtoMapper.incidentToProto(view.incident(), view.timeline()))
+                    .build();
+        });
+    }
+
+    @Override
+    public void reportAlert(ReportAlertRequest request, StreamObserver<ReportAlertResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            AlertReport report = service.reportAlert(
+                    request.getAlertId(),
+                    request.getTitle(),
+                    request.getService(),
+                    ProtoMapper.severityRequired(request.getSeverity()));
+            return ReportAlertResponse.newBuilder()
+                    .setIncidentId(report.incidentId().toString())
+                    .setIncidentCreated(report.created())
                     .build();
         });
     }

@@ -21,6 +21,7 @@
     <!-- Deben coincidir con los plugins de buf.gen.yaml -->
     <grpc.version>1.68.2</grpc.version>
     <protobuf.version>4.28.3</protobuf.version>
+    <jnats.version>2.27.0</jnats.version>
   </properties>
 
   <dependencies>
@@ -71,6 +72,18 @@
     <dependency>
       <groupId>com.google.protobuf</groupId>
       <artifactId>protobuf-java</artifactId>
+      <version>${protobuf.version}</version>
+    </dependency>
+    <!-- NATS para publicar eventos y consumir avisos/escalamientos -->
+    <dependency>
+      <groupId>io.nats</groupId>
+      <artifactId>jnats</artifactId>
+      <version>${jnats.version}</version>
+    </dependency>
+    <!-- JsonFormat: payload JSON canónico de Protobuf -->
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-java-util</artifactId>
       <version>${protobuf.version}</version>
     </dependency>
     <!-- Anotación @Generated usada por el código gRPC generado -->

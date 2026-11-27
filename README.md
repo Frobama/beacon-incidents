@@ -52,7 +52,9 @@ grpcurl -plaintext -d '{"title":"DB caída","service":"checkout","severity":"SEV
 | `DB_URL` | `jdbc:postgresql://localhost:5434/incidents` |
 | `DB_USER` / `DB_PASSWORD` | `beacon` / `beacon` |
 | `GRPC_PORT` | `9090` |
+| `NATS_URL` | `nats://localhost:4222` |
+| `CORRELATION_WINDOW` | `PT30M` |
 
 ## Estado
 
-Fase 1: CRUD de incidentes, máquina de estados y gRPC. `ReportAlert` responde `UNIMPLEMENTED` hasta la Fase 2.
+Fase 2 completa: ReportAlert correlaciona alertas, publica eventos por NATS y consume avisos/escalamientos en el timeline.

@@ -24,3 +24,8 @@ management:
 beacon:
   grpc:
     port: ${GRPC_PORT:9090}
+  nats:
+    url: ${NATS_URL:nats://localhost:4222}
+  correlation:
+    # ISO-8601; también acepta 30m en Spring Boot.
+    window: ${CORRELATION_WINDOW:PT30M}
