@@ -13,6 +13,8 @@ import com.beacon.incidents.v1.GetIncidentResponse;
 import com.beacon.incidents.v1.IncidentServiceGrpc;
 import com.beacon.incidents.v1.ListIncidentsRequest;
 import com.beacon.incidents.v1.ListIncidentsResponse;
+import com.beacon.incidents.v1.ReportAlertRequest;
+import com.beacon.incidents.v1.ReportAlertResponse;
 import com.beacon.incidents.v1.UpdateStatusRequest;
 import com.beacon.incidents.v1.UpdateStatusResponse;
 import io.grpc.stub.StreamObserver;
@@ -39,6 +41,17 @@ public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImpl
                     request.getActor());
             return CreateIncidentResponse.newBuilder()
                     .setIncident(ProtoMapper.incidentToProto(view.incident(), view.timeline()))
+                    .build();
+        });
+    }
+
+    @Override
+    public void reportAlert(ReportAlertRequest request, StreamObserver<ReportAlertResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            var result = service.reportAlert(request);
+            return ReportAlertResponse.newBuilder()
+                    .setIncidentId(result.incidentId().toString())
+                    .setIncidentCreated(result.incidentCreated())
                     .build();
         });
     }

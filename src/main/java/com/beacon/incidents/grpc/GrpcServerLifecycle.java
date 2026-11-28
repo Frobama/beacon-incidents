@@ -4,6 +4,7 @@ import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import io.grpc.protobuf.services.ProtoReflectionService;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,10 +19,16 @@ public class GrpcServerLifecycle implements SmartLifecycle {
 
     private final Server server;
     private final int port;
+    private final Duration shutdownTimeout;
     private volatile boolean running;
 
-    public GrpcServerLifecycle(IncidentGrpcService incidentService, @Value("${beacon.grpc.port}") int port) {
+    public GrpcServerLifecycle(IncidentGrpcService incidentService, @Value("${beacon.grpc.port}") int port,
+                               @Value("${beacon.grpc.shutdown-timeout:30s}") Duration shutdownTimeout) {
+        if (shutdownTimeout.isZero() || shutdownTimeout.isNegative()) {
+            throw new IllegalArgumentException("gRPC shutdown timeout must be positive");
+        }
         this.port = port;
+        this.shutdownTimeout = shutdownTimeout;
         this.server = ServerBuilder.forPort(port)
                 .addService(incidentService)
                 .addService(ProtoReflectionService.newInstance())
@@ -43,11 +50,13 @@ public class GrpcServerLifecycle implements SmartLifecycle {
     public void stop() {
         server.shutdown();
         try {
-            if (!server.awaitTermination(10, TimeUnit.SECONDS)) {
+            if (!server.awaitTermination(shutdownTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                log.warn("gRPC server did not stop within {}; cancelling remaining calls", shutdownTimeout);
                 server.shutdownNow();
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.warn("Interrupted while waiting for gRPC server shutdown", e);
             server.shutdownNow();
         }
         running = false;
@@ -60,5 +69,9 @@ public class GrpcServerLifecycle implements SmartLifecycle {
 
     public void awaitTermination() throws InterruptedException {
         server.awaitTermination();
+    }
+
+    int getBoundPort() {
+        return server.getPort();
     }
 }

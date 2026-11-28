@@ -11,16 +11,33 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
 
 server:
   port: 8080
+  shutdown: graceful
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
 
 beacon:
   grpc:
     port: ${GRPC_PORT:9090}
+    shutdown-timeout: ${GRPC_SHUTDOWN_TIMEOUT:30s}
+  incidents:
+    correlation-window: ${CORRELATION_WINDOW:PT30M}
+  nats:
+    url: ${NATS_URL:nats://localhost:4222}

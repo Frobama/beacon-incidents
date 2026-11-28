@@ -87,6 +87,27 @@ public class Incident {
         }
     }
 
+    public boolean attachAlert(String alertId) {
+        boolean attached = alertIds.add(alertId);
+        if (attached) {
+            updatedAt = now();
+        }
+        return attached;
+    }
+
+    public boolean raiseSeverity(Severity next) {
+        if (next.compareTo(severity) <= 0) {
+            return false;
+        }
+        severity = next;
+        updatedAt = now();
+        return true;
+    }
+
+    public void recordActivity() {
+        updatedAt = now();
+    }
+
     private static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }

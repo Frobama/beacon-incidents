@@ -14,4 +14,4 @@ RUN useradd --system --uid 10001 beacon
 COPY --from=build /app/target/app.jar app.jar
 USER beacon
 EXPOSE 8080 9090
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
