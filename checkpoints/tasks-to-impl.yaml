@@ -1,0 +1,116 @@
+metadata:
+  generated: "2026-11-29"
+  source_tasks: "C:/Users/juanX/Downloads/beacon-fase-4-tareas.md"
+  last_updated: "2026-11-29"
+summary:
+  total_tasks: 5
+  completed_tasks: 5
+  in_progress_tasks: 0
+  pending_tasks: 0
+  completion_percentage: 100.0
+tasks:
+  - task_id: "T001"
+    description: "Publicar y consumir contratos v0.4.0 para postmortems"
+    status: "completed"
+    implementation:
+      files_changed:
+        - file: "Makefile"
+          changes:
+            - line_start: 1
+              line_end: 20
+              change_type: "modified"
+              description: "Actualizado CONTRACTS_TAG a v0.4.0"
+        - file: "gen/java/"
+          changes:
+            - line_start: 1
+              line_end: 1
+              change_type: "generated"
+              description: "Regenerados stubs Java y gRPC desde beacon-contracts v0.4.0"
+    verification:
+      build_passed: true
+      test_results:
+        command: "mvn -B verify"
+        passed: 40
+        failed: 0
+        skipped: 0
+        failures: []
+      notes: "Cobertura mínima de 60 % cumplida"
+  - task_id: "T002"
+    description: "Agregar tabla y entidad postmortems"
+    status: "completed"
+    implementation:
+      files_changed:
+        - file: "src/main/resources/db/migration/V3__postmortems.sql"
+          changes:
+            - line_start: 1
+              line_end: 15
+              change_type: "created"
+              description: "Creada tabla postmortems con clave de incidente"
+        - file: "src/main/java/com/beacon/incidents/domain/Postmortem.java"
+          changes:
+            - line_start: 1
+              line_end: 1
+              change_type: "created"
+              description: "Entidad JPA y operaciones de borrador/publicación"
+  - task_id: "T003"
+    description: "Implementar GetPostmortem, SavePostmortem y PublishPostmortem"
+    status: "completed"
+    implementation:
+      files_changed:
+        - file: "src/main/java/com/beacon/incidents/service/IncidentService.java"
+          changes:
+            - line_start: 80
+              line_end: 145
+              change_type: "modified"
+              description: "Servicios de consulta, guardado y publicación"
+        - file: "src/main/java/com/beacon/incidents/grpc/IncidentGrpcService.java"
+          changes:
+            - line_start: 100
+              line_end: 170
+              change_type: "modified"
+              description: "Exposición gRPC de postmortems"
+  - task_id: "T004"
+    description: "Registrar generación, edición y publicación en el timeline"
+    status: "completed"
+    implementation:
+      files_changed:
+        - file: "src/main/java/com/beacon/incidents/service/IncidentService.java"
+          changes:
+            - line_start: 80
+              line_end: 145
+              change_type: "modified"
+              description: "Añadidos MCP_ANALYSIS y NOTE al timeline"
+  - task_id: "T005"
+    description: "Implementar UpdateSeverity y pruebas de fase 4"
+    status: "completed"
+    implementation:
+      files_changed:
+        - file: "src/main/java/com/beacon/incidents/domain/Incident.java"
+          changes:
+            - line_start: 75
+              line_end: 90
+              change_type: "modified"
+              description: "Actualización de severidad"
+        - file: "src/test/java/com/beacon/incidents/service/IncidentServiceTest.java"
+          changes:
+            - line_start: 160
+              line_end: 230
+              change_type: "modified"
+              description: "Pruebas de postmortem y severidad"
+pending_tasks: []
+untracked_changes: []
+traceability_chain:
+  - chain_id: "TRACE-PHASE4-JAVA"
+    requirements: ["Incidentes: postmortems", "Incidentes: UpdateSeverity"]
+    tasks: ["T001", "T002", "T003", "T004", "T005"]
+    files:
+      - "src/main/java/com/beacon/incidents/domain/Postmortem.java"
+      - "src/main/java/com/beacon/incidents/service/IncidentService.java"
+      - "src/main/java/com/beacon/incidents/grpc/IncidentGrpcService.java"
+      - "src/main/resources/db/migration/V3__postmortems.sql"
+    status: "complete"
+validation:
+  passed: true
+  errors: []
+  warnings: []
+  blocking_issues: []

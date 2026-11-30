@@ -87,6 +87,14 @@ public class Incident {
         }
     }
 
+    public void updateSeverity(Severity severity) {
+        if (severity == null) {
+            throw new IllegalArgumentException("severity is required");
+        }
+        this.severity = severity;
+        this.updatedAt = now();
+    }
+
     private static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }

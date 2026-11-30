@@ -4,11 +4,16 @@ import com.beacon.incidents.domain.EntryKind;
 import com.beacon.incidents.domain.Incident;
 import com.beacon.incidents.domain.IncidentNotFoundException;
 import com.beacon.incidents.domain.IncidentStatus;
+import com.beacon.incidents.domain.Postmortem;
+import com.beacon.incidents.domain.PostmortemNotFoundException;
+import com.beacon.incidents.domain.PostmortemOrigin;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
 import com.beacon.incidents.repository.IncidentRepository;
+import com.beacon.incidents.repository.PostmortemRepository;
 import com.beacon.incidents.repository.TimelineEntryRepository;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -24,10 +29,17 @@ public class IncidentService {
 
     private final IncidentRepository incidents;
     private final TimelineEntryRepository timeline;
+    private final PostmortemRepository postmortems;
 
-    public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline) {
+    public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline,
+                           PostmortemRepository postmortems) {
         this.incidents = incidents;
         this.timeline = timeline;
+        this.postmortems = postmortems;
+    }
+
+    public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline) {
+        this(incidents, timeline, null);
     }
 
     @Transactional
@@ -80,13 +92,110 @@ public class IncidentService {
         return addEntry(incidentId, kind, message.trim(), actor);
     }
 
+    @Transactional(readOnly = true)
+    public Postmortem getPostmortem(UUID incidentId) {
+        requirePostmortemRepository();
+        find(incidentId);
+        return postmortems.findById(incidentId)
+                .orElseThrow(() -> new PostmortemNotFoundException(incidentId));
+    }
+
+    @Transactional
+    public Postmortem savePostmortem(UUID incidentId, String contentMarkdown,
+                                     PostmortemOrigin origin, String actor) {
+        requirePostmortemRepository();
+        find(incidentId);
+        validatePostmortem(contentMarkdown, origin);
+        String who = normalizeActor(actor);
+        Postmortem existing = postmortems.findById(incidentId).orElse(null);
+        if (existing == null) {
+            Postmortem created = Postmortem.draft(
+                    incidentId, contentMarkdown.trim(), origin, who);
+            Postmortem saved = postmortems.save(created);
+            addEntry(incidentId,
+                    origin == PostmortemOrigin.MCP ? EntryKind.MCP_ANALYSIS : EntryKind.NOTE,
+                    origin == PostmortemOrigin.MCP
+                            ? "Borrador de postmortem generado por MCP"
+                            : "Borrador de postmortem creado",
+                    who);
+            return saved;
+        }
+        existing.update(contentMarkdown.trim(), origin, who);
+        Postmortem saved = postmortems.save(existing);
+        addEntry(incidentId,
+                origin == PostmortemOrigin.MCP ? EntryKind.MCP_ANALYSIS : EntryKind.NOTE,
+                origin == PostmortemOrigin.MCP
+                        ? "Borrador de postmortem editado por MCP"
+                        : "Borrador de postmortem editado",
+                who);
+        return saved;
+    }
+
+    @Transactional
+    public PostmortemPublishResult publishPostmortem(UUID incidentId, String actor) {
+        requirePostmortemRepository();
+        Incident incident = find(incidentId);
+        Postmortem postmortem = postmortems.findById(incidentId)
+                .orElseThrow(() -> new PostmortemNotFoundException(incidentId));
+        boolean firstPublish = postmortem.getStatus() != com.beacon.incidents.domain.PostmortemStatus.PUBLISHED;
+        if (incident.getStatus() != IncidentStatus.RESOLVED
+                && incident.getStatus() != IncidentStatus.POSTMORTEM) {
+            throw new IllegalArgumentException(
+                    "Postmortem can only be published for RESOLVED or POSTMORTEM incidents");
+        }
+
+        String who = normalizeActor(actor);
+        if (firstPublish) {
+            if (incident.getStatus() == IncidentStatus.RESOLVED) {
+                incident.transitionTo(IncidentStatus.POSTMORTEM, who);
+                addEntry(incidentId, EntryKind.STATUS_CHANGED,
+                        "Estado: RESOLVED -> POSTMORTEM", who);
+            }
+            postmortem.publish(who);
+            postmortems.save(postmortem);
+            addEntry(incidentId, EntryKind.NOTE,
+                    "Postmortem publicado", who);
+        }
+        return new PostmortemPublishResult(postmortem, incident);
+    }
+
+    @Transactional
+    public IncidentView updateSeverity(UUID incidentId, Severity severity, String actor) {
+        Incident incident = find(incidentId);
+        incident.updateSeverity(severity);
+        String who = normalizeActor(actor);
+        addEntry(incidentId, EntryKind.MCP_ANALYSIS,
+                "Severidad cambiada a " + severity, who);
+        return view(incident);
+    }
+
     private Incident find(UUID id) {
         return incidents.findById(id).orElseThrow(() -> new IncidentNotFoundException(id));
     }
 
+    private void requirePostmortemRepository() {
+        if (postmortems == null) {
+            throw new IllegalStateException("Postmortem repository is not configured");
+        }
+    }
+
     private TimelineEntry addEntry(UUID incidentId, EntryKind kind, String message, String actor) {
-        String who = (actor == null || actor.isBlank()) ? SYSTEM_ACTOR : actor.trim();
+        String who = normalizeActor(actor);
         return timeline.save(TimelineEntry.of(incidentId, kind, message, who));
+    }
+
+    private static String normalizeActor(String actor) {
+        return (actor == null || actor.isBlank()) ? SYSTEM_ACTOR : actor.trim();
+    }
+
+    private static void validatePostmortem(String contentMarkdown, PostmortemOrigin origin) {
+        requireText(contentMarkdown, "content_markdown");
+        if (origin == null) {
+            throw new IllegalArgumentException("origin is required");
+        }
+        if (contentMarkdown.getBytes(StandardCharsets.UTF_8).length > 1024 * 1024) {
+            throw new IllegalArgumentException("content_markdown exceeds 1 MiB");
+        }
     }
 
     private IncidentView view(Incident incident) {

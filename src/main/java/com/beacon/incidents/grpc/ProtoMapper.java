@@ -3,6 +3,9 @@ package com.beacon.incidents.grpc;
 import com.beacon.incidents.domain.EntryKind;
 import com.beacon.incidents.domain.Incident;
 import com.beacon.incidents.domain.IncidentStatus;
+import com.beacon.incidents.domain.Postmortem;
+import com.beacon.incidents.domain.PostmortemOrigin;
+import com.beacon.incidents.domain.PostmortemStatus;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
 import com.google.protobuf.Timestamp;
@@ -101,6 +104,57 @@ public final class ProtoMapper {
             case MCP_ANALYSIS -> TimelineEntryKind.TIMELINE_ENTRY_KIND_MCP_ANALYSIS;
             case NOTE -> TimelineEntryKind.TIMELINE_ENTRY_KIND_NOTE;
         };
+    }
+
+    // ---------- Postmortem ----------
+
+    public static PostmortemStatus postmortemStatusOrNull(
+            com.beacon.incidents.v1.PostmortemStatus value) {
+        return switch (value) {
+            case POSTMORTEM_STATUS_DRAFT -> PostmortemStatus.DRAFT;
+            case POSTMORTEM_STATUS_PUBLISHED -> PostmortemStatus.PUBLISHED;
+            default -> null;
+        };
+    }
+
+    public static com.beacon.incidents.v1.PostmortemStatus postmortemStatusToProto(PostmortemStatus value) {
+        return switch (value) {
+            case DRAFT -> com.beacon.incidents.v1.PostmortemStatus.POSTMORTEM_STATUS_DRAFT;
+            case PUBLISHED -> com.beacon.incidents.v1.PostmortemStatus.POSTMORTEM_STATUS_PUBLISHED;
+        };
+    }
+
+    public static PostmortemOrigin postmortemOriginRequired(
+            com.beacon.incidents.v1.PostmortemOrigin value) {
+        return switch (value) {
+            case POSTMORTEM_ORIGIN_MCP -> PostmortemOrigin.MCP;
+            case POSTMORTEM_ORIGIN_HUMAN -> PostmortemOrigin.HUMAN;
+            default -> throw new IllegalArgumentException("origin is required");
+        };
+    }
+
+    public static com.beacon.incidents.v1.PostmortemOrigin postmortemOriginToProto(
+            PostmortemOrigin value) {
+        return switch (value) {
+            case MCP -> com.beacon.incidents.v1.PostmortemOrigin.POSTMORTEM_ORIGIN_MCP;
+            case HUMAN -> com.beacon.incidents.v1.PostmortemOrigin.POSTMORTEM_ORIGIN_HUMAN;
+        };
+    }
+
+    public static com.beacon.incidents.v1.Postmortem postmortemToProto(Postmortem postmortem) {
+        com.beacon.incidents.v1.Postmortem.Builder builder =
+                com.beacon.incidents.v1.Postmortem.newBuilder()
+                        .setIncidentId(postmortem.getIncidentId().toString())
+                        .setContentMarkdown(postmortem.getContentMarkdown())
+                        .setStatus(postmortemStatusToProto(postmortem.getStatus()))
+                        .setOrigin(postmortemOriginToProto(postmortem.getOrigin()))
+                        .setCreatedAt(toTimestamp(postmortem.getCreatedAt()))
+                        .setUpdatedAt(toTimestamp(postmortem.getUpdatedAt()))
+                        .setUpdatedBy(postmortem.getUpdatedBy());
+        if (postmortem.getPublishedAt() != null) {
+            builder.setPublishedAt(toTimestamp(postmortem.getPublishedAt()));
+        }
+        return builder.build();
     }
 
     // ---------- Mensajes ----------

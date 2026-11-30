@@ -30,6 +30,15 @@ jobs:
         if: hashFiles('pom.xml') != ''
         run: mvn -B verify
 
+      - name: Subir reporte de cobertura
+        if: always() && hashFiles('target/site/jacoco/index.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: incidents-jacoco-report
+          path: target/site/jacoco/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Build de imagen Docker
         if: hashFiles('Dockerfile') != ''
         run: docker build -t beacon-incidents:ci .

@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.beacon.incidents.domain.EntryKind;
 import com.beacon.incidents.domain.Incident;
 import com.beacon.incidents.domain.IncidentStatus;
+import com.beacon.incidents.domain.Postmortem;
+import com.beacon.incidents.domain.PostmortemOrigin;
+import com.beacon.incidents.domain.PostmortemStatus;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
 import java.time.Instant;
@@ -67,5 +70,23 @@ class ProtoMapperTest {
         for (EntryKind kind : EntryKind.values()) {
             assertEquals(kind, ProtoMapper.kindRequired(ProtoMapper.kindToProto(kind)));
         }
+    }
+
+    @Test
+    void mapsPostmortemToProto() {
+        Incident incident = Incident.open("DB down", "checkout", Severity.HIGH);
+        Postmortem postmortem = Postmortem.draft(
+                incident.getId(), "# Summary", PostmortemOrigin.MCP, "mcp");
+
+        com.beacon.incidents.v1.Postmortem proto =
+                ProtoMapper.postmortemToProto(postmortem);
+
+        assertEquals(incident.getId().toString(), proto.getIncidentId());
+        assertEquals("# Summary", proto.getContentMarkdown());
+        assertEquals(com.beacon.incidents.v1.PostmortemStatus.POSTMORTEM_STATUS_DRAFT,
+                proto.getStatus());
+        assertEquals(com.beacon.incidents.v1.PostmortemOrigin.POSTMORTEM_ORIGIN_MCP,
+                proto.getOrigin());
+        assertEquals("mcp", proto.getUpdatedBy());
     }
 }

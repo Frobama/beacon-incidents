@@ -55,4 +55,6 @@ grpcurl -plaintext -d '{"title":"DB caída","service":"checkout","severity":"SEV
 
 ## Estado
 
-Fase 1: CRUD de incidentes, máquina de estados y gRPC. `ReportAlert` responde `UNIMPLEMENTED` hasta la Fase 2.
+Fase 4: contratos `v0.4.0`, persistencia y RPC de postmortems implementados en el servicio de incidentes.
+
+Los RPC disponibles son `GetPostmortem`, `SavePostmortem`, `PublishPostmortem` y `UpdateSeverity`.

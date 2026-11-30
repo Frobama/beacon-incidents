@@ -14,9 +14,14 @@ import com.beacon.incidents.domain.Incident;
 import com.beacon.incidents.domain.IncidentNotFoundException;
 import com.beacon.incidents.domain.IncidentStatus;
 import com.beacon.incidents.domain.InvalidTransitionException;
+import com.beacon.incidents.domain.Postmortem;
+import com.beacon.incidents.domain.PostmortemNotFoundException;
+import com.beacon.incidents.domain.PostmortemOrigin;
+import com.beacon.incidents.domain.PostmortemStatus;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
 import com.beacon.incidents.repository.IncidentRepository;
+import com.beacon.incidents.repository.PostmortemRepository;
 import com.beacon.incidents.repository.TimelineEntryRepository;
 import java.util.List;
 import java.util.Optional;
@@ -42,13 +47,17 @@ class IncidentServiceTest {
     @Mock
     TimelineEntryRepository timeline;
 
+    @Mock
+    PostmortemRepository postmortems;
+
     IncidentService service;
 
     @BeforeEach
     void setUp() {
-        service = new IncidentService(incidents, timeline);
+        service = new IncidentService(incidents, timeline, postmortems);
         lenient().when(incidents.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(timeline.save(any(TimelineEntry.class))).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(postmortems.save(any(Postmortem.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
     @Test
@@ -156,5 +165,79 @@ class IncidentServiceTest {
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(incidents).findAll(ArgumentMatchers.<Specification<Incident>>any(), captor.capture());
         assertEquals(100, captor.getValue().getPageSize());
+    }
+
+    @Test
+    void savePostmortemCreatesDraftAndLogsMcpTimeline() {
+        Incident incident = Incident.open("t", "svc", Severity.HIGH);
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+        when(postmortems.findById(incident.getId())).thenReturn(Optional.empty());
+
+        Postmortem postmortem = service.savePostmortem(
+                incident.getId(), "# Summary", PostmortemOrigin.MCP, "mcp");
+
+        assertEquals(PostmortemStatus.DRAFT, postmortem.getStatus());
+        assertEquals(PostmortemOrigin.MCP, postmortem.getOrigin());
+        verify(postmortems).save(postmortem);
+
+        ArgumentCaptor<TimelineEntry> captor = ArgumentCaptor.forClass(TimelineEntry.class);
+        verify(timeline).save(captor.capture());
+        assertEquals(EntryKind.MCP_ANALYSIS, captor.getValue().getKind());
+    }
+
+    @Test
+    void publishPostmortemMovesResolvedIncidentToPostmortem() {
+        Incident incident = Incident.open("t", "svc", Severity.HIGH);
+        incident.transitionTo(IncidentStatus.RESOLVED, "ana");
+        Postmortem postmortem = Postmortem.draft(
+                incident.getId(), "# Summary", PostmortemOrigin.MCP, "mcp");
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+        when(postmortems.findById(incident.getId())).thenReturn(Optional.of(postmortem));
+
+        PostmortemPublishResult result = service.publishPostmortem(incident.getId(), "ana");
+
+        assertEquals(IncidentStatus.POSTMORTEM, result.incident().getStatus());
+        assertEquals(PostmortemStatus.PUBLISHED, result.postmortem().getStatus());
+        assertNotNull(result.postmortem().getPublishedAt());
+    }
+
+    @Test
+    void publishPostmortemIsIdempotent() {
+        Incident incident = Incident.open("t", "svc", Severity.HIGH);
+        incident.transitionTo(IncidentStatus.RESOLVED, "ana");
+        incident.transitionTo(IncidentStatus.POSTMORTEM, "ana");
+        Postmortem postmortem = Postmortem.draft(
+                incident.getId(), "# Summary", PostmortemOrigin.HUMAN, "ana");
+        postmortem.publish("ana");
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+        when(postmortems.findById(incident.getId())).thenReturn(Optional.of(postmortem));
+
+        PostmortemPublishResult result = service.publishPostmortem(incident.getId(), "ana");
+
+        assertEquals(PostmortemStatus.PUBLISHED, result.postmortem().getStatus());
+        verify(postmortems, never()).save(any(Postmortem.class));
+    }
+
+    @Test
+    void getPostmortemRejectsMissingPostmortem() {
+        Incident incident = Incident.open("t", "svc", Severity.HIGH);
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+        when(postmortems.findById(incident.getId())).thenReturn(Optional.empty());
+
+        assertThrows(PostmortemNotFoundException.class,
+                () -> service.getPostmortem(incident.getId()));
+    }
+
+    @Test
+    void updateSeverityChangesSeverityAndLogsMcpAnalysis() {
+        Incident incident = Incident.open("t", "svc", Severity.LOW);
+        when(incidents.findById(incident.getId())).thenReturn(Optional.of(incident));
+
+        IncidentView view = service.updateSeverity(incident.getId(), Severity.CRITICAL, "mcp");
+
+        assertEquals(Severity.CRITICAL, view.incident().getSeverity());
+        ArgumentCaptor<TimelineEntry> captor = ArgumentCaptor.forClass(TimelineEntry.class);
+        verify(timeline).save(captor.capture());
+        assertEquals(EntryKind.MCP_ANALYSIS, captor.getValue().getKind());
     }
 }
