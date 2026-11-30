@@ -11,10 +11,15 @@ import com.beacon.incidents.domain.IncidentStatus;
 import com.beacon.incidents.domain.Postmortem;
 import com.beacon.incidents.domain.PostmortemOrigin;
 import com.beacon.incidents.domain.PostmortemStatus;
+import com.beacon.incidents.domain.RunbookExecution;
+import com.beacon.incidents.domain.RunbookExecutionStatus;
+import com.beacon.incidents.domain.RunbookRisk;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class ProtoMapperTest {
@@ -88,5 +93,49 @@ class ProtoMapperTest {
         assertEquals(com.beacon.incidents.v1.PostmortemOrigin.POSTMORTEM_ORIGIN_MCP,
                 proto.getOrigin());
         assertEquals("mcp", proto.getUpdatedBy());
+    }
+
+    @Test
+    void runbookEnumsRoundTrip() {
+        for (RunbookRisk risk : RunbookRisk.values()) {
+            assertEquals(risk, ProtoMapper.runbookRiskRequired(ProtoMapper.runbookRiskToProto(risk)));
+        }
+        for (RunbookExecutionStatus status : RunbookExecutionStatus.values()) {
+            assertEquals(status, ProtoMapper.runbookStatusOrNull(ProtoMapper.runbookStatusToProto(status)));
+        }
+        assertNull(ProtoMapper.runbookRiskOrNull(com.beacon.incidents.v1.RunbookRisk.RUNBOOK_RISK_UNSPECIFIED));
+        assertNull(ProtoMapper.runbookStatusOrNull(
+                com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_UNSPECIFIED));
+        assertThrows(IllegalArgumentException.class, () -> ProtoMapper.runbookRiskRequired(
+                com.beacon.incidents.v1.RunbookRisk.RUNBOOK_RISK_UNSPECIFIED));
+    }
+
+    @Test
+    void mapsRunbookExecutionToProtoWithTimestamps() {
+        UUID incidentId = UUID.randomUUID();
+        RunbookExecution execution = RunbookExecution.request(incidentId, "restart_deployment",
+                Map.of("namespace", "demo-apps", "deployment", "demo-api"),
+                RunbookRisk.MEDIUM, "ana");
+        execution.approve("bea", true);
+        execution.start();
+        execution.complete(true, "rollout complete");
+
+        com.beacon.incidents.v1.RunbookExecution proto =
+                ProtoMapper.runbookExecutionToProto(execution);
+
+        assertEquals(execution.getId().toString(), proto.getId());
+        assertEquals(incidentId.toString(), proto.getIncidentId());
+        assertEquals("restart_deployment", proto.getRunbookId());
+        assertEquals("demo-apps", proto.getParamsMap().get("namespace"));
+        assertEquals(com.beacon.incidents.v1.RunbookRisk.RUNBOOK_RISK_MEDIUM, proto.getRisk());
+        assertEquals(com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_SUCCEEDED,
+                proto.getStatus());
+        assertEquals("ana", proto.getRequestedBy());
+        assertEquals("bea", proto.getApprovedBy());
+        assertEquals("rollout complete", proto.getResultSummary());
+        assertTrue(proto.hasRequestedAt());
+        assertTrue(proto.hasApprovedAt());
+        assertTrue(proto.hasStartedAt());
+        assertTrue(proto.hasFinishedAt());
     }
 }

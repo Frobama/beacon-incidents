@@ -39,5 +39,9 @@ beacon:
     shutdown-timeout: ${GRPC_SHUTDOWN_TIMEOUT:30s}
   incidents:
     correlation-window: ${CORRELATION_WINDOW:PT30M}
+  runbooks:
+    approval-ttl: ${RUNBOOK_APPROVAL_TTL:PT30M}
+    four-eyes-enabled: ${RUNBOOK_FOUR_EYES:true}
+    expire-check-interval-ms: ${RUNBOOK_EXPIRE_CHECK_INTERVAL_MS:60000}
   nats:
     url: ${NATS_URL:nats://localhost:4222}

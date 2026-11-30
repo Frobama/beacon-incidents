@@ -1,8 +1,10 @@
 package com.beacon.incidents.grpc;
 
 import com.beacon.incidents.domain.IncidentNotFoundException;
+import com.beacon.incidents.domain.InvalidRunbookTransitionException;
 import com.beacon.incidents.domain.InvalidTransitionException;
 import com.beacon.incidents.domain.PostmortemNotFoundException;
+import com.beacon.incidents.domain.RunbookExecutionNotFoundException;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.function.Supplier;
@@ -36,6 +38,12 @@ final class GrpcCalls {
         }
         if (e instanceof InvalidTransitionException) {
             return Status.FAILED_PRECONDITION.withDescription(e.getMessage());
+        }
+        if (e instanceof InvalidRunbookTransitionException) {
+            return Status.FAILED_PRECONDITION.withDescription(e.getMessage());
+        }
+        if (e instanceof RunbookExecutionNotFoundException) {
+            return Status.NOT_FOUND.withDescription(e.getMessage());
         }
         if (e instanceof IllegalArgumentException) {
             return Status.INVALID_ARGUMENT.withDescription(e.getMessage());

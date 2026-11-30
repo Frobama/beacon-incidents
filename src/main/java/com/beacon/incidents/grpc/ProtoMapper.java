@@ -189,6 +189,110 @@ public final class ProtoMapper {
         return builder.build();
     }
 
+    // ---------- RunbookExecution (Fase 5B) ----------
+
+    public static com.beacon.incidents.domain.RunbookRisk runbookRiskOrNull(
+            com.beacon.incidents.v1.RunbookRisk value) {
+        return switch (value) {
+            case RUNBOOK_RISK_LOW -> com.beacon.incidents.domain.RunbookRisk.LOW;
+            case RUNBOOK_RISK_MEDIUM -> com.beacon.incidents.domain.RunbookRisk.MEDIUM;
+            case RUNBOOK_RISK_HIGH -> com.beacon.incidents.domain.RunbookRisk.HIGH;
+            default -> null;
+        };
+    }
+
+    public static com.beacon.incidents.domain.RunbookRisk runbookRiskRequired(
+            com.beacon.incidents.v1.RunbookRisk value) {
+        com.beacon.incidents.domain.RunbookRisk risk = runbookRiskOrNull(value);
+        if (risk == null) {
+            throw new IllegalArgumentException("risk is required");
+        }
+        return risk;
+    }
+
+    public static com.beacon.incidents.v1.RunbookRisk runbookRiskToProto(
+            com.beacon.incidents.domain.RunbookRisk value) {
+        return switch (value) {
+            case LOW -> com.beacon.incidents.v1.RunbookRisk.RUNBOOK_RISK_LOW;
+            case MEDIUM -> com.beacon.incidents.v1.RunbookRisk.RUNBOOK_RISK_MEDIUM;
+            case HIGH -> com.beacon.incidents.v1.RunbookRisk.RUNBOOK_RISK_HIGH;
+        };
+    }
+
+    public static com.beacon.incidents.domain.RunbookExecutionStatus runbookStatusOrNull(
+            com.beacon.incidents.v1.RunbookExecutionStatus value) {
+        return switch (value) {
+            case RUNBOOK_EXECUTION_STATUS_PENDING_APPROVAL ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.PENDING_APPROVAL;
+            case RUNBOOK_EXECUTION_STATUS_APPROVED ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.APPROVED;
+            case RUNBOOK_EXECUTION_STATUS_RUNNING ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.RUNNING;
+            case RUNBOOK_EXECUTION_STATUS_SUCCEEDED ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.SUCCEEDED;
+            case RUNBOOK_EXECUTION_STATUS_FAILED ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.FAILED;
+            case RUNBOOK_EXECUTION_STATUS_REJECTED ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.REJECTED;
+            case RUNBOOK_EXECUTION_STATUS_EXPIRED ->
+                    com.beacon.incidents.domain.RunbookExecutionStatus.EXPIRED;
+            default -> null;
+        };
+    }
+
+    public static com.beacon.incidents.v1.RunbookExecutionStatus runbookStatusToProto(
+            com.beacon.incidents.domain.RunbookExecutionStatus value) {
+        return switch (value) {
+            case PENDING_APPROVAL ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_PENDING_APPROVAL;
+            case APPROVED ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_APPROVED;
+            case RUNNING ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_RUNNING;
+            case SUCCEEDED ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_SUCCEEDED;
+            case FAILED ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_FAILED;
+            case REJECTED ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_REJECTED;
+            case EXPIRED ->
+                    com.beacon.incidents.v1.RunbookExecutionStatus.RUNBOOK_EXECUTION_STATUS_EXPIRED;
+        };
+    }
+
+    public static com.beacon.incidents.v1.RunbookExecution runbookExecutionToProto(
+            com.beacon.incidents.domain.RunbookExecution execution) {
+        com.beacon.incidents.v1.RunbookExecution.Builder builder =
+                com.beacon.incidents.v1.RunbookExecution.newBuilder()
+                        .setId(execution.getId().toString())
+                        .setIncidentId(execution.getIncidentId().toString())
+                        .setRunbookId(execution.getRunbookId())
+                        .putAllParams(execution.getParams())
+                        .setRisk(runbookRiskToProto(execution.getRisk()))
+                        .setStatus(runbookStatusToProto(execution.getStatus()))
+                        .setRequestedBy(execution.getRequestedBy())
+                        .setRequestedAt(toTimestamp(execution.getRequestedAt()));
+        if (execution.getApprovedBy() != null) {
+            builder.setApprovedBy(execution.getApprovedBy());
+        }
+        if (execution.getReason() != null) {
+            builder.setReason(execution.getReason());
+        }
+        if (execution.getResultSummary() != null) {
+            builder.setResultSummary(execution.getResultSummary());
+        }
+        if (execution.getApprovedAt() != null) {
+            builder.setApprovedAt(toTimestamp(execution.getApprovedAt()));
+        }
+        if (execution.getStartedAt() != null) {
+            builder.setStartedAt(toTimestamp(execution.getStartedAt()));
+        }
+        if (execution.getFinishedAt() != null) {
+            builder.setFinishedAt(toTimestamp(execution.getFinishedAt()));
+        }
+        return builder.build();
+    }
+
     public static Timestamp toTimestamp(Instant instant) {
         return Timestamp.newBuilder()
                 .setSeconds(instant.getEpochSecond())

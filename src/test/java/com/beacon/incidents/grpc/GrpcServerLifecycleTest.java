@@ -24,7 +24,7 @@ class GrpcServerLifecycleTest {
     void stopWaitsForInFlightGrpcCall() throws Exception {
         CountDownLatch callStarted = new CountDownLatch(1);
         CountDownLatch finishCall = new CountDownLatch(1);
-        IncidentGrpcService service = new IncidentGrpcService(null) {
+        IncidentGrpcService service = new IncidentGrpcService(null, null) {
             @Override
             public void getIncident(GetIncidentRequest request, StreamObserver<GetIncidentResponse> observer) {
                 callStarted.countDown();

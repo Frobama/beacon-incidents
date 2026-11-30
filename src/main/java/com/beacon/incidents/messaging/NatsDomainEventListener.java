@@ -7,6 +7,10 @@ import com.beacon.events.v1.IncidentAlertAttached;
 import com.beacon.events.v1.IncidentOpened;
 import com.beacon.events.v1.IncidentResolved;
 import com.beacon.events.v1.IncidentSeverityChanged;
+import com.beacon.events.v1.RunbookApproved;
+import com.beacon.events.v1.RunbookExecuted;
+import com.beacon.events.v1.RunbookRejected;
+import com.beacon.events.v1.RunbookRequested;
 import com.google.protobuf.Timestamp;
 import java.io.IOException;
 import org.slf4j.Logger;
@@ -83,6 +87,60 @@ public class NatsDomainEventListener {
                 .setChangedBy(event.changedBy())
                 .build();
         publish("incident.severity_changed", message);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onRunbookRequested(IncidentDomainEvents.RunbookRequested event) {
+        RunbookRequested message = RunbookRequested.newBuilder()
+                .setEventId(event.eventId())
+                .setOccurredAt(toTimestamp(event.occurredAt()))
+                .setExecutionId(event.executionId())
+                .setIncidentId(event.incidentId())
+                .setRunbookId(event.runbookId())
+                .setRisk(event.risk().name())
+                .setRequestedBy(event.requestedBy())
+                .putAllParams(event.params())
+                .build();
+        publish("runbook.requested", message);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onRunbookApproved(IncidentDomainEvents.RunbookApproved event) {
+        RunbookApproved message = RunbookApproved.newBuilder()
+                .setEventId(event.eventId())
+                .setOccurredAt(toTimestamp(event.occurredAt()))
+                .setExecutionId(event.executionId())
+                .setIncidentId(event.incidentId())
+                .setApprovedBy(event.approvedBy())
+                .build();
+        publish("runbook.approved", message);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onRunbookRejected(IncidentDomainEvents.RunbookRejected event) {
+        RunbookRejected message = RunbookRejected.newBuilder()
+                .setEventId(event.eventId())
+                .setOccurredAt(toTimestamp(event.occurredAt()))
+                .setExecutionId(event.executionId())
+                .setIncidentId(event.incidentId())
+                .setRejectedBy(event.rejectedBy())
+                .setReason(event.reason())
+                .build();
+        publish("runbook.rejected", message);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onRunbookExecuted(IncidentDomainEvents.RunbookExecuted event) {
+        RunbookExecuted message = RunbookExecuted.newBuilder()
+                .setEventId(event.eventId())
+                .setOccurredAt(toTimestamp(event.occurredAt()))
+                .setExecutionId(event.executionId())
+                .setIncidentId(event.incidentId())
+                .setRunbookId(event.runbookId())
+                .setSuccess(event.success())
+                .setResultSummary(event.resultSummary())
+                .build();
+        publish("runbook.executed", message);
     }
 
     private void publish(String subject, com.google.protobuf.Message event) {

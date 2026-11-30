@@ -6,7 +6,24 @@ import com.beacon.incidents.service.PostmortemPublishResult;
 import com.beacon.incidents.service.ReportAlertResult;
 import com.beacon.incidents.service.IncidentPage;
 import com.beacon.incidents.service.IncidentService;
+import com.beacon.incidents.service.RunbookExecutionPage;
+import com.beacon.incidents.service.RunbookExecutionService;
 import com.beacon.incidents.service.IncidentView;
+import com.beacon.incidents.domain.RunbookExecution;
+import com.beacon.incidents.v1.ApproveRunbookExecutionRequest;
+import com.beacon.incidents.v1.ApproveRunbookExecutionResponse;
+import com.beacon.incidents.v1.CompleteRunbookExecutionRequest;
+import com.beacon.incidents.v1.CompleteRunbookExecutionResponse;
+import com.beacon.incidents.v1.CreateRunbookExecutionRequest;
+import com.beacon.incidents.v1.CreateRunbookExecutionResponse;
+import com.beacon.incidents.v1.GetRunbookExecutionRequest;
+import com.beacon.incidents.v1.GetRunbookExecutionResponse;
+import com.beacon.incidents.v1.ListRunbookExecutionsRequest;
+import com.beacon.incidents.v1.ListRunbookExecutionsResponse;
+import com.beacon.incidents.v1.RejectRunbookExecutionRequest;
+import com.beacon.incidents.v1.RejectRunbookExecutionResponse;
+import com.beacon.incidents.v1.StartRunbookExecutionRequest;
+import com.beacon.incidents.v1.StartRunbookExecutionResponse;
 import com.beacon.incidents.v1.AddTimelineEntryRequest;
 import com.beacon.incidents.v1.AddTimelineEntryResponse;
 import com.beacon.incidents.v1.CreateIncidentRequest;
@@ -30,9 +47,11 @@ import org.springframework.stereotype.Component;
 public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImplBase {
 
     private final IncidentService service;
+    private final RunbookExecutionService runbooks;
 
-    public IncidentGrpcService(IncidentService service) {
+    public IncidentGrpcService(IncidentService service, RunbookExecutionService runbooks) {
         this.service = service;
+        this.runbooks = runbooks;
     }
 
     @Override
@@ -177,6 +196,92 @@ public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImpl
                     .setIncident(ProtoMapper.incidentToProto(view.incident(), view.timeline()))
                     .build();
         });
+    }
+
+    // ---------- Fase 5B: ejecuciones de runbooks ----------
+
+    @Override
+    public void createRunbookExecution(CreateRunbookExecutionRequest request,
+                                       StreamObserver<CreateRunbookExecutionResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            RunbookExecution execution = runbooks.create(
+                    UUID.fromString(request.getIncidentId()),
+                    request.getRunbookId(),
+                    request.getParamsMap(),
+                    ProtoMapper.runbookRiskRequired(request.getRisk()),
+                    request.getRequestedBy());
+            return CreateRunbookExecutionResponse.newBuilder()
+                    .setExecution(ProtoMapper.runbookExecutionToProto(execution))
+                    .build();
+        });
+    }
+
+    @Override
+    public void getRunbookExecution(GetRunbookExecutionRequest request,
+                                    StreamObserver<GetRunbookExecutionResponse> observer) {
+        GrpcCalls.handle(observer, () -> GetRunbookExecutionResponse.newBuilder()
+                .setExecution(ProtoMapper.runbookExecutionToProto(
+                        runbooks.get(UUID.fromString(request.getId()))))
+                .build());
+    }
+
+    @Override
+    public void listRunbookExecutions(ListRunbookExecutionsRequest request,
+                                      StreamObserver<ListRunbookExecutionsResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            int pageIndex = parsePageToken(request.getPageToken());
+            UUID incidentId = request.getIncidentId().isBlank()
+                    ? null : UUID.fromString(request.getIncidentId());
+            RunbookExecutionPage page = runbooks.list(
+                    incidentId,
+                    ProtoMapper.runbookStatusOrNull(request.getStatus()),
+                    request.getPageSize(),
+                    pageIndex);
+            ListRunbookExecutionsResponse.Builder response = ListRunbookExecutionsResponse.newBuilder();
+            page.items().forEach(e -> response.addExecutions(ProtoMapper.runbookExecutionToProto(e)));
+            if (page.hasNext()) {
+                response.setNextPageToken(String.valueOf(pageIndex + 1));
+            }
+            return response.build();
+        });
+    }
+
+    @Override
+    public void approveRunbookExecution(ApproveRunbookExecutionRequest request,
+                                        StreamObserver<ApproveRunbookExecutionResponse> observer) {
+        GrpcCalls.handle(observer, () -> ApproveRunbookExecutionResponse.newBuilder()
+                .setExecution(ProtoMapper.runbookExecutionToProto(
+                        runbooks.approve(UUID.fromString(request.getId()), request.getApprovedBy())))
+                .build());
+    }
+
+    @Override
+    public void rejectRunbookExecution(RejectRunbookExecutionRequest request,
+                                       StreamObserver<RejectRunbookExecutionResponse> observer) {
+        GrpcCalls.handle(observer, () -> RejectRunbookExecutionResponse.newBuilder()
+                .setExecution(ProtoMapper.runbookExecutionToProto(
+                        runbooks.reject(UUID.fromString(request.getId()), request.getRejectedBy(),
+                                request.getReason())))
+                .build());
+    }
+
+    @Override
+    public void startRunbookExecution(StartRunbookExecutionRequest request,
+                                      StreamObserver<StartRunbookExecutionResponse> observer) {
+        GrpcCalls.handle(observer, () -> StartRunbookExecutionResponse.newBuilder()
+                .setExecution(ProtoMapper.runbookExecutionToProto(
+                        runbooks.start(UUID.fromString(request.getId()), request.getActor())))
+                .build());
+    }
+
+    @Override
+    public void completeRunbookExecution(CompleteRunbookExecutionRequest request,
+                                         StreamObserver<CompleteRunbookExecutionResponse> observer) {
+        GrpcCalls.handle(observer, () -> CompleteRunbookExecutionResponse.newBuilder()
+                .setExecution(ProtoMapper.runbookExecutionToProto(
+                        runbooks.complete(UUID.fromString(request.getId()), request.getSuccess(),
+                                request.getResultSummary(), request.getActor())))
+                .build());
     }
 
     private static int parsePageToken(String token) {
