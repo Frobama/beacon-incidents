@@ -3,6 +3,7 @@ package com.beacon.incidents.grpc;
 import com.beacon.incidents.domain.TimelineEntry;
 import com.beacon.incidents.domain.Postmortem;
 import com.beacon.incidents.service.PostmortemPublishResult;
+import com.beacon.incidents.service.ReportAlertResult;
 import com.beacon.incidents.service.IncidentPage;
 import com.beacon.incidents.service.IncidentService;
 import com.beacon.incidents.service.IncidentView;
@@ -15,9 +16,12 @@ import com.beacon.incidents.v1.GetIncidentResponse;
 import com.beacon.incidents.v1.IncidentServiceGrpc;
 import com.beacon.incidents.v1.ListIncidentsRequest;
 import com.beacon.incidents.v1.ListIncidentsResponse;
+import com.beacon.incidents.v1.ReportAlertRequest;
+import com.beacon.incidents.v1.ReportAlertResponse;
 import com.beacon.incidents.v1.UpdateStatusRequest;
 import com.beacon.incidents.v1.UpdateStatusResponse;
 import io.grpc.stub.StreamObserver;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -41,6 +45,25 @@ public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImpl
                     request.getActor());
             return CreateIncidentResponse.newBuilder()
                     .setIncident(ProtoMapper.incidentToProto(view.incident(), view.timeline()))
+                    .build();
+        });
+    }
+
+    @Override
+    public void reportAlert(ReportAlertRequest request, StreamObserver<ReportAlertResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            Instant receivedAt = request.hasReceivedAt()
+                    ? ProtoMapper.toInstant(request.getReceivedAt())
+                    : null;
+            ReportAlertResult result = service.reportAlert(
+                    request.getAlertId(),
+                    request.getTitle(),
+                    request.getService(),
+                    ProtoMapper.severityRequired(request.getSeverity()),
+                    receivedAt);
+            return ReportAlertResponse.newBuilder()
+                    .setIncidentId(result.incidentId().toString())
+                    .setIncidentCreated(result.incidentCreated())
                     .build();
         });
     }

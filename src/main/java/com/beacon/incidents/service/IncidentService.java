@@ -12,8 +12,13 @@ import com.beacon.incidents.domain.TimelineEntry;
 import com.beacon.incidents.repository.IncidentRepository;
 import com.beacon.incidents.repository.PostmortemRepository;
 import com.beacon.incidents.repository.TimelineEntryRepository;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -26,20 +31,22 @@ public class IncidentService {
     static final int DEFAULT_PAGE_SIZE = 20;
     static final int MAX_PAGE_SIZE = 100;
     private static final String SYSTEM_ACTOR = "system";
+    private static final int REPORT_LOCK_NAMESPACE = 0x1BEA;
+    private static final Duration ACTIVE_INCIDENT_WINDOW = Duration.ofMinutes(30);
+    private static final List<IncidentStatus> OPEN_STATUSES =
+            List.of(IncidentStatus.TRIGGERED, IncidentStatus.ACKNOWLEDGED, IncidentStatus.MITIGATING);
 
     private final IncidentRepository incidents;
     private final TimelineEntryRepository timeline;
     private final PostmortemRepository postmortems;
+    private final ApplicationEventPublisher publisher;
 
     public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline,
-                           PostmortemRepository postmortems) {
+                           PostmortemRepository postmortems, ApplicationEventPublisher publisher) {
         this.incidents = incidents;
         this.timeline = timeline;
         this.postmortems = postmortems;
-    }
-
-    public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline) {
-        this(incidents, timeline, null);
+        this.publisher = publisher;
     }
 
     @Transactional
@@ -52,7 +59,64 @@ public class IncidentService {
         Incident incident = incidents.save(Incident.open(title.trim(), service.trim(), severity));
         addEntry(incident.getId(), EntryKind.STATUS_CHANGED,
                 "Incidente creado con severidad " + severity, actor);
+        publisher.publishEvent(new IncidentDomainEvents.Opened(
+                UUID.randomUUID().toString(), Instant.now(), incident.getId().toString(),
+                incident.getTitle(), incident.getService(), incident.getSeverity()));
         return view(incident);
+    }
+
+    @Transactional
+    public ReportAlertResult reportAlert(String alertId, String title, String service,
+                                         Severity severity, Instant receivedAt) {
+        requireText(alertId, "alert_id");
+        requireText(title, "title");
+        requireText(service, "service");
+        if (severity == null) {
+            throw new IllegalArgumentException("severity is required");
+        }
+        String svc = service.trim();
+
+        Optional<Incident> already = incidents.findByAlertId(alertId);
+        if (already.isPresent()) {
+            return new ReportAlertResult(already.get().getId(), false);
+        }
+
+        incidents.acquireTransactionLock(REPORT_LOCK_NAMESPACE, svc);
+
+        already = incidents.findByAlertId(alertId);
+        if (already.isPresent()) {
+            return new ReportAlertResult(already.get().getId(), false);
+        }
+
+        Instant base = receivedAt == null ? Instant.now() : receivedAt;
+        Optional<Incident> active = incidents
+                .findFirstByServiceAndStatusInAndUpdatedAtGreaterThanEqualOrderByUpdatedAtDesc(
+                        svc, OPEN_STATUSES, base.minus(ACTIVE_INCIDENT_WINDOW));
+
+        if (active.isPresent()) {
+            Incident incident = active.get();
+            incident.attachAlert(alertId);
+            incidents.save(incident);
+            addEntry(incident.getId(), EntryKind.ALERT_ATTACHED,
+                    "Alerta adjunta: " + title.trim(), SYSTEM_ACTOR);
+            publisher.publishEvent(new IncidentDomainEvents.AlertAttached(
+                    UUID.randomUUID().toString(), Instant.now(), incident.getId().toString(), alertId));
+            return new ReportAlertResult(incident.getId(), false);
+        }
+
+        Incident incident = Incident.open(title.trim(), svc, severity);
+        incident.attachAlert(alertId);
+        incidents.save(incident);
+        addEntry(incident.getId(), EntryKind.STATUS_CHANGED,
+                "Incidente creado con severidad " + severity, SYSTEM_ACTOR);
+        addEntry(incident.getId(), EntryKind.ALERT_ATTACHED,
+                "Alerta adjunta: " + title.trim(), SYSTEM_ACTOR);
+        publisher.publishEvent(new IncidentDomainEvents.Opened(
+                UUID.randomUUID().toString(), Instant.now(), incident.getId().toString(),
+                incident.getTitle(), incident.getService(), incident.getSeverity()));
+        publisher.publishEvent(new IncidentDomainEvents.AlertAttached(
+                UUID.randomUUID().toString(), Instant.now(), incident.getId().toString(), alertId));
+        return new ReportAlertResult(incident.getId(), true);
     }
 
     @Transactional(readOnly = true)
@@ -79,6 +143,14 @@ public class IncidentService {
         IncidentStatus previous = incident.getStatus();
         incident.transitionTo(next, actor);
         addEntry(id, EntryKind.STATUS_CHANGED, "Estado: " + previous + " → " + next, actor);
+        String who = normalizeActor(actor);
+        if (next == IncidentStatus.ACKNOWLEDGED) {
+            publisher.publishEvent(new IncidentDomainEvents.Acknowledged(
+                    UUID.randomUUID().toString(), Instant.now(), id.toString(), who));
+        } else if (next == IncidentStatus.RESOLVED) {
+            publisher.publishEvent(new IncidentDomainEvents.Resolved(
+                    UUID.randomUUID().toString(), Instant.now(), id.toString(), who));
+        }
         return view(incident);
     }
 
@@ -162,10 +234,16 @@ public class IncidentService {
     @Transactional
     public IncidentView updateSeverity(UUID incidentId, Severity severity, String actor) {
         Incident incident = find(incidentId);
+        Severity previous = incident.getSeverity();
         incident.updateSeverity(severity);
         String who = normalizeActor(actor);
         addEntry(incidentId, EntryKind.MCP_ANALYSIS,
                 "Severidad cambiada a " + severity, who);
+        if (previous != severity) {
+            publisher.publishEvent(new IncidentDomainEvents.SeverityChanged(
+                    UUID.randomUUID().toString(), Instant.now(), incidentId.toString(),
+                    previous, severity, who));
+        }
         return view(incident);
     }
 

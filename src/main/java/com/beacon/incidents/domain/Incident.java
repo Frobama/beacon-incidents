@@ -87,6 +87,15 @@ public class Incident {
         }
     }
 
+    public void attachAlert(String alertId) {
+        if (alertId == null || alertId.isBlank()) {
+            throw new IllegalArgumentException("alert_id is required");
+        }
+        if (alertIds.add(alertId)) {
+            this.updatedAt = now();
+        }
+    }
+
     public void updateSeverity(Severity severity) {
         if (severity == null) {
             throw new IllegalArgumentException("severity is required");

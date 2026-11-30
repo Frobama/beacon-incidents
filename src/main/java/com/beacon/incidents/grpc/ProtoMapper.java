@@ -195,4 +195,8 @@ public final class ProtoMapper {
                 .setNanos(instant.getNano())
                 .build();
     }
+
+    public static Instant toInstant(Timestamp timestamp) {
+        return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
+    }
 }

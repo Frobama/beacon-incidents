@@ -1,11 +1,14 @@
 package com.beacon.incidents.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +36,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -50,11 +54,14 @@ class IncidentServiceTest {
     @Mock
     PostmortemRepository postmortems;
 
+    @Mock
+    ApplicationEventPublisher publisher;
+
     IncidentService service;
 
     @BeforeEach
     void setUp() {
-        service = new IncidentService(incidents, timeline, postmortems);
+        service = new IncidentService(incidents, timeline, postmortems, publisher);
         lenient().when(incidents.save(any(Incident.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(timeline.save(any(TimelineEntry.class))).thenAnswer(inv -> inv.getArgument(0));
         lenient().when(postmortems.save(any(Postmortem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -239,5 +246,49 @@ class IncidentServiceTest {
         ArgumentCaptor<TimelineEntry> captor = ArgumentCaptor.forClass(TimelineEntry.class);
         verify(timeline).save(captor.capture());
         assertEquals(EntryKind.MCP_ANALYSIS, captor.getValue().getKind());
+    }
+
+    @Test
+    void reportAlertCreatesIncidentWhenNoneActive() {
+        when(incidents.findByAlertId("a1")).thenReturn(Optional.empty());
+        when(incidents.findFirstByServiceAndStatusInAndUpdatedAtGreaterThanEqualOrderByUpdatedAtDesc(
+                any(), any(), any())).thenReturn(Optional.empty());
+
+        ReportAlertResult result = service.reportAlert(
+                "a1", "CPU alta", "payments-api", Severity.HIGH, null);
+
+        assertTrue(result.incidentCreated());
+        assertNotNull(result.incidentId());
+        verify(publisher, times(2)).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void reportAlertAttachesToActiveIncident() {
+        Incident active = Incident.open("CPU alta", "payments-api", Severity.HIGH);
+        when(incidents.findByAlertId("a2")).thenReturn(Optional.empty());
+        when(incidents.findFirstByServiceAndStatusInAndUpdatedAtGreaterThanEqualOrderByUpdatedAtDesc(
+                any(), any(), any())).thenReturn(Optional.of(active));
+
+        ReportAlertResult result = service.reportAlert(
+                "a2", "CPU alta", "payments-api", Severity.HIGH, null);
+
+        assertFalse(result.incidentCreated());
+        assertEquals(active.getId(), result.incidentId());
+        assertTrue(active.getAlertIds().contains("a2"));
+        verify(publisher).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void reportAlertIsIdempotentByAlertId() {
+        Incident existing = Incident.open("CPU alta", "payments-api", Severity.HIGH);
+        when(incidents.findByAlertId("a3")).thenReturn(Optional.of(existing));
+
+        ReportAlertResult result = service.reportAlert(
+                "a3", "CPU alta", "payments-api", Severity.HIGH, null);
+
+        assertFalse(result.incidentCreated());
+        assertEquals(existing.getId(), result.incidentId());
+        verify(incidents, never()).save(any());
+        verify(publisher, never()).publishEvent(any(Object.class));
     }
 }
