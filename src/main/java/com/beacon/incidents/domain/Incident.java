@@ -87,25 +87,12 @@ public class Incident {
         }
     }
 
-    public boolean attachAlert(String alertId) {
-        boolean attached = alertIds.add(alertId);
-        if (attached) {
-            updatedAt = now();
+    public void updateSeverity(Severity severity) {
+        if (severity == null) {
+            throw new IllegalArgumentException("severity is required");
         }
-        return attached;
-    }
-
-    public boolean raiseSeverity(Severity next) {
-        if (next.compareTo(severity) <= 0) {
-            return false;
-        }
-        severity = next;
-        updatedAt = now();
-        return true;
-    }
-
-    public void recordActivity() {
-        updatedAt = now();
+        this.severity = severity;
+        this.updatedAt = now();
     }
 
     private static Instant now() {

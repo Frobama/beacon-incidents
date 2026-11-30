@@ -1,6 +1,8 @@
 package com.beacon.incidents.grpc;
 
 import com.beacon.incidents.domain.TimelineEntry;
+import com.beacon.incidents.domain.Postmortem;
+import com.beacon.incidents.service.PostmortemPublishResult;
 import com.beacon.incidents.service.IncidentPage;
 import com.beacon.incidents.service.IncidentService;
 import com.beacon.incidents.service.IncidentView;
@@ -13,8 +15,6 @@ import com.beacon.incidents.v1.GetIncidentResponse;
 import com.beacon.incidents.v1.IncidentServiceGrpc;
 import com.beacon.incidents.v1.ListIncidentsRequest;
 import com.beacon.incidents.v1.ListIncidentsResponse;
-import com.beacon.incidents.v1.ReportAlertRequest;
-import com.beacon.incidents.v1.ReportAlertResponse;
 import com.beacon.incidents.v1.UpdateStatusRequest;
 import com.beacon.incidents.v1.UpdateStatusResponse;
 import io.grpc.stub.StreamObserver;
@@ -41,17 +41,6 @@ public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImpl
                     request.getActor());
             return CreateIncidentResponse.newBuilder()
                     .setIncident(ProtoMapper.incidentToProto(view.incident(), view.timeline()))
-                    .build();
-        });
-    }
-
-    @Override
-    public void reportAlert(ReportAlertRequest request, StreamObserver<ReportAlertResponse> observer) {
-        GrpcCalls.handle(observer, () -> {
-            var result = service.reportAlert(request);
-            return ReportAlertResponse.newBuilder()
-                    .setIncidentId(result.incidentId().toString())
-                    .setIncidentCreated(result.incidentCreated())
                     .build();
         });
     }
@@ -112,6 +101,57 @@ public class IncidentGrpcService extends IncidentServiceGrpc.IncidentServiceImpl
                     request.getActor());
             return AddTimelineEntryResponse.newBuilder()
                     .setEntry(ProtoMapper.entryToProto(entry))
+                    .build();
+        });
+    }
+
+    @Override
+    public void getPostmortem(com.beacon.incidents.v1.GetPostmortemRequest request,
+                              StreamObserver<com.beacon.incidents.v1.GetPostmortemResponse> observer) {
+        GrpcCalls.handle(observer, () -> com.beacon.incidents.v1.GetPostmortemResponse.newBuilder()
+                .setPostmortem(ProtoMapper.postmortemToProto(
+                        service.getPostmortem(UUID.fromString(request.getIncidentId()))))
+                .build());
+    }
+
+    @Override
+    public void savePostmortem(com.beacon.incidents.v1.SavePostmortemRequest request,
+                               StreamObserver<com.beacon.incidents.v1.SavePostmortemResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            Postmortem postmortem = service.savePostmortem(
+                    UUID.fromString(request.getIncidentId()),
+                    request.getContentMarkdown(),
+                    ProtoMapper.postmortemOriginRequired(request.getOrigin()),
+                    request.getActor());
+            return com.beacon.incidents.v1.SavePostmortemResponse.newBuilder()
+                    .setPostmortem(ProtoMapper.postmortemToProto(postmortem))
+                    .build();
+        });
+    }
+
+    @Override
+    public void publishPostmortem(com.beacon.incidents.v1.PublishPostmortemRequest request,
+                                  StreamObserver<com.beacon.incidents.v1.PublishPostmortemResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            PostmortemPublishResult result = service.publishPostmortem(
+                    UUID.fromString(request.getIncidentId()), request.getActor());
+            return com.beacon.incidents.v1.PublishPostmortemResponse.newBuilder()
+                    .setPostmortem(ProtoMapper.postmortemToProto(result.postmortem()))
+                    .setIncidentStatus(ProtoMapper.statusToProto(result.incident().getStatus()))
+                    .build();
+        });
+    }
+
+    @Override
+    public void updateSeverity(com.beacon.incidents.v1.UpdateSeverityRequest request,
+                               StreamObserver<com.beacon.incidents.v1.UpdateSeverityResponse> observer) {
+        GrpcCalls.handle(observer, () -> {
+            IncidentView view = service.updateSeverity(
+                    UUID.fromString(request.getId()),
+                    ProtoMapper.severityRequired(request.getSeverity()),
+                    request.getActor());
+            return com.beacon.incidents.v1.UpdateSeverityResponse.newBuilder()
+                    .setIncident(ProtoMapper.incidentToProto(view.incident(), view.timeline()))
                     .build();
         });
     }

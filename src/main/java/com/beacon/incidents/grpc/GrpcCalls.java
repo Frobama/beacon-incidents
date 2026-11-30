@@ -2,6 +2,7 @@ package com.beacon.incidents.grpc;
 
 import com.beacon.incidents.domain.IncidentNotFoundException;
 import com.beacon.incidents.domain.InvalidTransitionException;
+import com.beacon.incidents.domain.PostmortemNotFoundException;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.function.Supplier;
@@ -28,6 +29,9 @@ final class GrpcCalls {
 
     static Status toStatus(Exception e) {
         if (e instanceof IncidentNotFoundException) {
+            return Status.NOT_FOUND.withDescription(e.getMessage());
+        }
+        if (e instanceof PostmortemNotFoundException) {
             return Status.NOT_FOUND.withDescription(e.getMessage());
         }
         if (e instanceof InvalidTransitionException) {

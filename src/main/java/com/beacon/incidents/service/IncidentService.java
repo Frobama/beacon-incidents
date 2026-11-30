@@ -4,17 +4,16 @@ import com.beacon.incidents.domain.EntryKind;
 import com.beacon.incidents.domain.Incident;
 import com.beacon.incidents.domain.IncidentNotFoundException;
 import com.beacon.incidents.domain.IncidentStatus;
+import com.beacon.incidents.domain.Postmortem;
+import com.beacon.incidents.domain.PostmortemNotFoundException;
+import com.beacon.incidents.domain.PostmortemOrigin;
 import com.beacon.incidents.domain.Severity;
 import com.beacon.incidents.domain.TimelineEntry;
 import com.beacon.incidents.repository.IncidentRepository;
+import com.beacon.incidents.repository.PostmortemRepository;
 import com.beacon.incidents.repository.TimelineEntryRepository;
-import com.beacon.incidents.v1.ReportAlertRequest;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
+import java.nio.charset.StandardCharsets;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -27,27 +26,20 @@ public class IncidentService {
     static final int DEFAULT_PAGE_SIZE = 20;
     static final int MAX_PAGE_SIZE = 100;
     private static final String SYSTEM_ACTOR = "system";
-    private static final String ALERTS_ACTOR = "alerts";
-    private static final int ALERT_LOCK_NAMESPACE = 1;
-    private static final int SERVICE_LOCK_NAMESPACE = 2;
-    private static final List<IncidentStatus> OPEN_STATUSES =
-            List.of(IncidentStatus.TRIGGERED, IncidentStatus.ACKNOWLEDGED, IncidentStatus.MITIGATING);
 
     private final IncidentRepository incidents;
     private final TimelineEntryRepository timeline;
-    private final ApplicationEventPublisher eventPublisher;
-    private final Duration correlationWindow;
+    private final PostmortemRepository postmortems;
 
     public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline,
-                           ApplicationEventPublisher eventPublisher,
-                           @Value("${beacon.incidents.correlation-window:PT30M}") Duration correlationWindow) {
+                           PostmortemRepository postmortems) {
         this.incidents = incidents;
         this.timeline = timeline;
-        this.eventPublisher = eventPublisher;
-        if (correlationWindow == null || correlationWindow.isZero() || correlationWindow.isNegative()) {
-            throw new IllegalArgumentException("correlation window must be positive");
-        }
-        this.correlationWindow = correlationWindow;
+        this.postmortems = postmortems;
+    }
+
+    public IncidentService(IncidentRepository incidents, TimelineEntryRepository timeline) {
+        this(incidents, timeline, null);
     }
 
     @Transactional
@@ -60,63 +52,7 @@ public class IncidentService {
         Incident incident = incidents.save(Incident.open(title.trim(), service.trim(), severity));
         addEntry(incident.getId(), EntryKind.STATUS_CHANGED,
                 "Incidente creado con severidad " + severity, actor);
-        publishOpened(incident);
         return view(incident);
-    }
-
-    @Transactional
-    public ReportAlertResult reportAlert(ReportAlertRequest request) {
-        String alertId = requireText(request.getAlertId(), "alert_id");
-        String title = requireText(request.getTitle(), "title");
-        String service = requireText(request.getService(), "service");
-        Severity severity = com.beacon.incidents.grpc.ProtoMapper.severityRequired(request.getSeverity());
-        if (alertId.length() > 100) {
-            throw new IllegalArgumentException("alert_id must be at most 100 characters");
-        }
-        if (title.length() > 255) {
-            throw new IllegalArgumentException("title must be at most 255 characters");
-        }
-        if (service.length() > 100) {
-            throw new IllegalArgumentException("service must be at most 100 characters");
-        }
-        alertId = alertId.trim();
-        title = title.trim();
-        service = service.trim();
-
-        incidents.acquireTransactionLock(ALERT_LOCK_NAMESPACE, alertId);
-        incidents.acquireTransactionLock(SERVICE_LOCK_NAMESPACE, service);
-        var existingAlertIncident = incidents.findByAlertId(alertId);
-        if (existingAlertIncident.isPresent()) {
-            return new ReportAlertResult(existingAlertIncident.get().getId(), false);
-        }
-
-        Instant activitySince = Instant.now().minus(correlationWindow);
-        Incident incident = incidents.findFirstByServiceAndStatusInAndUpdatedAtGreaterThanEqualOrderByUpdatedAtDesc(
-                service, OPEN_STATUSES, activitySince).orElse(null);
-        if (incident == null) {
-            incident = incidents.save(Incident.open(title, service, severity));
-            incident.attachAlert(alertId);
-            addEntry(incident.getId(), EntryKind.STATUS_CHANGED,
-                    "Incidente creado con severidad " + severity, ALERTS_ACTOR);
-            addEntry(incident.getId(), EntryKind.ALERT_ATTACHED,
-                    "Alerta asociada: " + alertId, ALERTS_ACTOR);
-            publishOpened(incident);
-            publishAlertAttached(incident.getId(), alertId);
-            return new ReportAlertResult(incident.getId(), true);
-        }
-
-        Severity previousSeverity = incident.getSeverity();
-        incident.attachAlert(alertId);
-        incidents.save(incident);
-        addEntry(incident.getId(), EntryKind.ALERT_ATTACHED, "Alerta asociada: " + alertId, ALERTS_ACTOR);
-        publishAlertAttached(incident.getId(), alertId);
-        if (incident.raiseSeverity(severity)) {
-            addEntry(incident.getId(), EntryKind.STATUS_CHANGED,
-                    "Severidad elevada de " + previousSeverity + " a " + severity, ALERTS_ACTOR);
-            eventPublisher.publishEvent(new IncidentDomainEvents.SeverityChanged(
-                    newEventId(), Instant.now(), incident.getId().toString(), previousSeverity, severity, ALERTS_ACTOR));
-        }
-        return new ReportAlertResult(incident.getId(), false);
     }
 
     @Transactional(readOnly = true)
@@ -143,14 +79,6 @@ public class IncidentService {
         IncidentStatus previous = incident.getStatus();
         incident.transitionTo(next, actor);
         addEntry(id, EntryKind.STATUS_CHANGED, "Estado: " + previous + " → " + next, actor);
-        String who = (actor == null || actor.isBlank()) ? SYSTEM_ACTOR : actor.trim();
-        if (next == IncidentStatus.ACKNOWLEDGED) {
-            eventPublisher.publishEvent(new IncidentDomainEvents.Acknowledged(
-                    newEventId(), Instant.now(), id.toString(), who));
-        } else if (next == IncidentStatus.RESOLVED) {
-            eventPublisher.publishEvent(new IncidentDomainEvents.Resolved(
-                    newEventId(), Instant.now(), id.toString(), who));
-        }
         return view(incident);
     }
 
@@ -160,43 +88,123 @@ public class IncidentService {
         if (kind == null) {
             throw new IllegalArgumentException("kind is required");
         }
-        Incident incident = find(incidentId);
-        incident.recordActivity();
+        find(incidentId);
         return addEntry(incidentId, kind, message.trim(), actor);
     }
 
-    private void publishOpened(Incident incident) {
-        eventPublisher.publishEvent(new IncidentDomainEvents.Opened(
-                newEventId(), Instant.now(), incident.getId().toString(), incident.getTitle(),
-                incident.getService(), incident.getSeverity()));
+    @Transactional(readOnly = true)
+    public Postmortem getPostmortem(UUID incidentId) {
+        requirePostmortemRepository();
+        find(incidentId);
+        return postmortems.findById(incidentId)
+                .orElseThrow(() -> new PostmortemNotFoundException(incidentId));
     }
 
-    private void publishAlertAttached(UUID incidentId, String alertId) {
-        eventPublisher.publishEvent(new IncidentDomainEvents.AlertAttached(
-                newEventId(), Instant.now(), incidentId.toString(), alertId));
+    @Transactional
+    public Postmortem savePostmortem(UUID incidentId, String contentMarkdown,
+                                     PostmortemOrigin origin, String actor) {
+        requirePostmortemRepository();
+        find(incidentId);
+        validatePostmortem(contentMarkdown, origin);
+        String who = normalizeActor(actor);
+        Postmortem existing = postmortems.findById(incidentId).orElse(null);
+        if (existing == null) {
+            Postmortem created = Postmortem.draft(
+                    incidentId, contentMarkdown.trim(), origin, who);
+            Postmortem saved = postmortems.save(created);
+            addEntry(incidentId,
+                    origin == PostmortemOrigin.MCP ? EntryKind.MCP_ANALYSIS : EntryKind.NOTE,
+                    origin == PostmortemOrigin.MCP
+                            ? "Borrador de postmortem generado por MCP"
+                            : "Borrador de postmortem creado",
+                    who);
+            return saved;
+        }
+        existing.update(contentMarkdown.trim(), origin, who);
+        Postmortem saved = postmortems.save(existing);
+        addEntry(incidentId,
+                origin == PostmortemOrigin.MCP ? EntryKind.MCP_ANALYSIS : EntryKind.NOTE,
+                origin == PostmortemOrigin.MCP
+                        ? "Borrador de postmortem editado por MCP"
+                        : "Borrador de postmortem editado",
+                who);
+        return saved;
     }
 
-    private static String newEventId() {
-        return UUID.randomUUID().toString();
+    @Transactional
+    public PostmortemPublishResult publishPostmortem(UUID incidentId, String actor) {
+        requirePostmortemRepository();
+        Incident incident = find(incidentId);
+        Postmortem postmortem = postmortems.findById(incidentId)
+                .orElseThrow(() -> new PostmortemNotFoundException(incidentId));
+        boolean firstPublish = postmortem.getStatus() != com.beacon.incidents.domain.PostmortemStatus.PUBLISHED;
+        if (incident.getStatus() != IncidentStatus.RESOLVED
+                && incident.getStatus() != IncidentStatus.POSTMORTEM) {
+            throw new IllegalArgumentException(
+                    "Postmortem can only be published for RESOLVED or POSTMORTEM incidents");
+        }
+
+        String who = normalizeActor(actor);
+        if (firstPublish) {
+            if (incident.getStatus() == IncidentStatus.RESOLVED) {
+                incident.transitionTo(IncidentStatus.POSTMORTEM, who);
+                addEntry(incidentId, EntryKind.STATUS_CHANGED,
+                        "Estado: RESOLVED -> POSTMORTEM", who);
+            }
+            postmortem.publish(who);
+            postmortems.save(postmortem);
+            addEntry(incidentId, EntryKind.NOTE,
+                    "Postmortem publicado", who);
+        }
+        return new PostmortemPublishResult(postmortem, incident);
+    }
+
+    @Transactional
+    public IncidentView updateSeverity(UUID incidentId, Severity severity, String actor) {
+        Incident incident = find(incidentId);
+        incident.updateSeverity(severity);
+        String who = normalizeActor(actor);
+        addEntry(incidentId, EntryKind.MCP_ANALYSIS,
+                "Severidad cambiada a " + severity, who);
+        return view(incident);
     }
 
     private Incident find(UUID id) {
         return incidents.findById(id).orElseThrow(() -> new IncidentNotFoundException(id));
     }
 
+    private void requirePostmortemRepository() {
+        if (postmortems == null) {
+            throw new IllegalStateException("Postmortem repository is not configured");
+        }
+    }
+
     private TimelineEntry addEntry(UUID incidentId, EntryKind kind, String message, String actor) {
-        String who = (actor == null || actor.isBlank()) ? SYSTEM_ACTOR : actor.trim();
+        String who = normalizeActor(actor);
         return timeline.save(TimelineEntry.of(incidentId, kind, message, who));
+    }
+
+    private static String normalizeActor(String actor) {
+        return (actor == null || actor.isBlank()) ? SYSTEM_ACTOR : actor.trim();
+    }
+
+    private static void validatePostmortem(String contentMarkdown, PostmortemOrigin origin) {
+        requireText(contentMarkdown, "content_markdown");
+        if (origin == null) {
+            throw new IllegalArgumentException("origin is required");
+        }
+        if (contentMarkdown.getBytes(StandardCharsets.UTF_8).length > 1024 * 1024) {
+            throw new IllegalArgumentException("content_markdown exceeds 1 MiB");
+        }
     }
 
     private IncidentView view(Incident incident) {
         return new IncidentView(incident, timeline.findByIncidentIdOrderByCreatedAtAsc(incident.getId()));
     }
 
-    private static String requireText(String value, String field) {
+    private static void requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " is required");
         }
-        return value.trim();
     }
 }
